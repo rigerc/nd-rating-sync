@@ -49,9 +49,9 @@ func isADTSHeader(b []byte) bool {
 
 // ratingFromAAC parses what extractAACMetadata returned: an ID3v2 tag, or
 // a synthesised MP4 moov (which can never start with "ID3").
-func ratingFromAAC(data []byte, path string, tagOrder []string) (int, bool, error) {
+func ratingFromAAC(data []byte, path string, tagOrder []string, round ...Rounding) (int, bool, error) {
 	if bytes.HasPrefix(data, []byte("ID3")) {
-		return ratingFromID3v2(data, path, tagOrder)
+		return ratingFromID3v2(data, path, tagOrder, round...)
 	}
-	return ratingFromM4A(data, path, tagOrder)
+	return ratingFromM4A(data, path, tagOrder, round...)
 }

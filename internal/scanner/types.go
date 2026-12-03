@@ -8,6 +8,7 @@ import (
 
 	kvadapter "github.com/e1025735/nd-rating-sync/internal/adapter/kv_store"
 	"github.com/e1025735/nd-rating-sync/internal/logging"
+	"github.com/e1025735/nd-rating-sync/internal/media"
 	"github.com/navidrome/navidrome/plugins/pdk/go/host"
 )
 
@@ -16,6 +17,9 @@ type UserConfig struct {
 	SkipAlreadyRated      bool
 	ClearRatingIfUntagged bool
 	RatingTagOrder        []string
+	// HalfStarRounding is part of pairFingerprint (only when not RoundSkip),
+	// so changing it makes the pair's next sweep read every file once.
+	HalfStarRounding media.Rounding
 }
 
 type LibraryConfig struct {
@@ -30,6 +34,7 @@ type PluginConfig struct {
 	DryRun                       bool
 	DefaultSkipAlreadyRated      *bool
 	DefaultClearRatingIfUntagged *bool
+	DefaultHalfStarRounding      *media.Rounding
 	Libraries                    []LibraryConfig
 }
 
@@ -267,12 +272,21 @@ func describeCursor(cfg PluginConfig, cur SyncCursor) string {
 // decide what a sweep writes. It is stored with the pair's incremental
 // threshold, so changing any of them makes the next sweep read every file
 // once instead of skipping unchanged ones.
+//
+// The rounding mode is included only when it is not RoundSkip: with skip the
+// JSON, and so the fingerprint, is the same as before the setting existed,
+// so upgrading does not make anyone's next sweep re-read the library.
 func pairFingerprint(u UserConfig) string {
+	round := ""
+	if u.HalfStarRounding != media.RoundSkip {
+		round = u.HalfStarRounding.String()
+	}
 	raw, err := json.Marshal(struct {
 		Order []string `json:"order"`
 		Skip  bool     `json:"skip"`
 		Clear bool     `json:"clear"`
-	}{u.RatingTagOrder, u.SkipAlreadyRated, u.ClearRatingIfUntagged})
+		Round string   `json:"round,omitempty"`
+	}{u.RatingTagOrder, u.SkipAlreadyRated, u.ClearRatingIfUntagged, round})
 	if err != nil {
 		return ""
 	}

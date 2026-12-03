@@ -14,7 +14,7 @@ import (
 // that it never panics and that the returned star count is always in [0,5],
 // and that a (false) result implies stars==0.
 func FuzzFmpsToStars(f *testing.F) {
-	for _, seed := range []string{"", "0", "0.0", "0.2", "0.6", "1.0", "1.5", "abc", "-1", "1e10", "NaN", "  0.6  "} {
+	for _, seed := range []string{"", "0", "0.0", "0.2", "0.6", "1.0", "1.5", "abc", "-1", "1e10", "NaN", "  0.6  ", "0.1", "0.7", "0.9", "0.65"} {
 		f.Add(seed)
 	}
 	f.Fuzz(func(t *testing.T, s string) {
@@ -31,6 +31,11 @@ func FuzzFmpsToStars(f *testing.F) {
 		if ok && stars < 1 {
 			t.Errorf("fmpsToStars(%q) = (0, true): ok implies at least 1 star", s)
 		}
+		if lower, half := fmpsHalfStar(s); half {
+			if ok || err != nil || lower < 0 || lower > 4 {
+				t.Errorf("fmpsHalfStar(%q) = %d for a value fmpsToStars read as (%d, %v, %v)", s, lower, stars, ok, err)
+			}
+		}
 	})
 }
 
@@ -38,7 +43,7 @@ func FuzzFmpsToStars(f *testing.F) {
 // checks the [0,5] invariant. Cheap belt-and-braces regression guard if the
 // signatures ever change.
 func FuzzPopmConverters(f *testing.F) {
-	for _, seed := range []byte{0, 1, 24, 25, 49, 50, 74, 75, 80, 99, 100, 255} {
+	for _, seed := range []byte{0, 1, 13, 24, 25, 49, 50, 54, 74, 75, 80, 99, 100, 118, 186, 242, 255} {
 		f.Add(seed)
 	}
 	f.Fuzz(func(t *testing.T, b byte) {
@@ -48,8 +53,15 @@ func FuzzPopmConverters(f *testing.F) {
 		if s := popmITunesToStars(b); s < 0 || s > 5 {
 			t.Errorf("popmITunesToStars(%d) = %d (out of [0,5])", b, s)
 		}
+		if lower, half := popmHalfStar(b); half && (lower < 0 || lower > 4 || popmMusicBeeToStars(b) != 0 || popmMediaMonkeyToStars(b) != 0) {
+			t.Errorf("popmHalfStar(%d) = %d, but it must be 0–4 and not a whole star", b, lower)
+		}
 	})
 }
+
+// fuzzRounding picks the rounding mode from the high nibble of a fuzz
+// target's orderIdx; the low nibble picks the tag order.
+func fuzzRounding(orderIdx byte) Rounding { return Rounding(orderIdx>>4) % 3 }
 
 // FuzzParseID3v2Rating feeds arbitrary byte slices into the ID3 parser to
 // verify that no malformed input can panic, and that the returned star count
@@ -82,6 +94,19 @@ func FuzzParseID3v2Rating(f *testing.F) {
 		f.Add(buf2.Bytes(), byte(1))
 	}
 
+	// Seed: MusicBee half star (3½) + FMPS half star, rounded up.
+	tag3 := id3v2.NewEmptyTag()
+	tag3.AddFrame("TXXX", id3v2.UserDefinedTextFrame{
+		Encoding: id3v2.EncodingUTF8, Description: "FMPS_Rating", Value: "0.3",
+	})
+	tag3.AddFrame("POPM", id3v2.PopularimeterFrame{
+		Email: "MusicBee", Rating: 186, Counter: big.NewInt(0),
+	})
+	var buf3 bytes.Buffer
+	if _, err := tag3.WriteTo(&buf3); err == nil {
+		f.Add(buf3.Bytes(), byte(0x13)) // order {MusicBee, FMPS}, RoundUp
+	}
+
 	f.Add([]byte{}, byte(0))
 	f.Add([]byte("garbage bytes"), byte(0))
 	f.Add([]byte("ID3\x04\x00\x00\x00\x00\x00\x00"), byte(0)) // truncated header
@@ -90,11 +115,12 @@ func FuzzParseID3v2Rating(f *testing.F) {
 		{"WMP", "iTunes", "MediaMonkey"},
 		{"MediaMonkey", "WMP", "iTunes"},
 		{"iTunes"},
+		{"MusicBee", "FMPS"},
 		{},
 	}
 	f.Fuzz(func(t *testing.T, data []byte, orderIdx byte) {
-		tagOrder := orders[int(orderIdx)%len(orders)]
-		stars, ok := parseID3v2Rating(data, "", tagOrder)
+		tagOrder := orders[int(orderIdx&0x0f)%len(orders)]
+		stars, ok := parseID3v2Rating(data, "", tagOrder, fuzzRounding(orderIdx))
 		if stars < 0 || stars > 5 {
 			t.Errorf("parseID3v2Rating: stars=%d out of [0,5]", stars)
 		}
@@ -114,8 +140,8 @@ func FuzzParseWAVRating(f *testing.F) {
 		{},
 	}
 	f.Fuzz(func(t *testing.T, data []byte, orderIdx byte) {
-		tagOrder := orders[int(orderIdx)%len(orders)]
-		stars, ok := parseWAVRating(data, "", tagOrder)
+		tagOrder := orders[int(orderIdx&0x0f)%len(orders)]
+		stars, ok := parseWAVRating(data, "", tagOrder, fuzzRounding(orderIdx))
 		if stars < 0 || stars > 5 {
 			t.Errorf("parseWAVRating: stars=%d out of [0,5]", stars)
 		}
@@ -135,8 +161,8 @@ func FuzzParseDSFRating(f *testing.F) {
 		{},
 	}
 	f.Fuzz(func(t *testing.T, data []byte, orderIdx byte) {
-		tagOrder := orders[int(orderIdx)%len(orders)]
-		stars, ok := parseDSFRating(data, "", tagOrder)
+		tagOrder := orders[int(orderIdx&0x0f)%len(orders)]
+		stars, ok := parseDSFRating(data, "", tagOrder, fuzzRounding(orderIdx))
 		if stars < 0 || stars > 5 {
 			t.Errorf("parseDSFRating: stars=%d out of [0,5]", stars)
 		}
@@ -150,15 +176,17 @@ func FuzzParseM4ARating(f *testing.F) {
 	f.Add([]byte{}, byte(0))
 	f.Add(buildM4A(map[string]string{"FMPS_Rating": "0.6"}), byte(0))
 	f.Add(buildM4A(map[string]string{"RATING": "3", "rating": "60"}), byte(1))
+	f.Add(buildM4A(map[string]string{"RATE": "70", "FMPS_Rating": "0.9"}), byte(0x22)) // order {MediaMonkey, MusicBee}, RoundDown
 
 	orders := [][]string{
 		{"WMP", "iTunes", "MediaMonkey", "foobar2000"},
 		{"iTunes", "foobar2000"},
+		{"MediaMonkey", "MusicBee"},
 		{},
 	}
 	f.Fuzz(func(t *testing.T, data []byte, orderIdx byte) {
-		tagOrder := orders[int(orderIdx)%len(orders)]
-		stars, ok := parseM4ARating(data, "", tagOrder)
+		tagOrder := orders[int(orderIdx&0x0f)%len(orders)]
+		stars, ok := parseM4ARating(data, "", tagOrder, fuzzRounding(orderIdx))
 		if stars < 0 || stars > 5 {
 			t.Errorf("parseM4ARating: stars=%d out of [0,5]", stars)
 		}
@@ -178,8 +206,8 @@ func FuzzParseWMARating(f *testing.F) {
 		{},
 	}
 	f.Fuzz(func(t *testing.T, data []byte, orderIdx byte) {
-		tagOrder := orders[int(orderIdx)%len(orders)]
-		stars, ok := parseWMARating(data, "", tagOrder)
+		tagOrder := orders[int(orderIdx&0x0f)%len(orders)]
+		stars, ok := parseWMARating(data, "", tagOrder, fuzzRounding(orderIdx))
 		if stars < 0 || stars > 5 {
 			t.Errorf("parseWMARating: stars=%d out of [0,5]", stars)
 		}

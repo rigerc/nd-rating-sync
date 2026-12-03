@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/e1025735/nd-rating-sync/internal/logging"
+	"github.com/e1025735/nd-rating-sync/internal/media"
 	scanner "github.com/e1025735/nd-rating-sync/internal/scanner"
 )
 
@@ -22,6 +23,7 @@ type jsonUserConfig struct {
 	SkipAlreadyRated      string   `json:"skip_already_rated"`
 	ClearRatingIfUntagged string   `json:"clear_rating_if_untagged"`
 	RatingTagOrder        []string `json:"ratingTagOrder"`
+	HalfStarRounding      string   `json:"half_star_rounding"`
 }
 
 type jsonLibraryConfig struct {
@@ -54,6 +56,39 @@ func resolveTristate(user, admin *bool, fallback bool) bool {
 		return *admin
 	}
 	return fallback
+}
+
+// parseRoundingConfig parses a half-star rounding value. "skip"/"up"/"down"
+// set it; "inherit", empty and unknown values → nil (not set). An unknown
+// value is logged with where(), which names the setting; it is called only
+// then, so valid configs do not pay for the label on every callback.
+func parseRoundingConfig(v string, where func() string) *media.Rounding {
+	var r media.Rounding
+	switch strings.ToLower(strings.TrimSpace(v)) {
+	case "skip":
+		r = media.RoundSkip
+	case "up":
+		r = media.RoundUp
+	case "down":
+		r = media.RoundDown
+	case "", "inherit":
+		return nil
+	default:
+		logging.Warn(fmt.Sprintf("nd-rating-sync: invalid %s=%q – expected inherit, skip, up or down; treating it as inherit", where(), v))
+		return nil
+	}
+	return &r
+}
+
+// resolveRounding returns the first set value in: user → admin → skip.
+func resolveRounding(user, admin *media.Rounding) media.Rounding {
+	if user != nil {
+		return *user
+	}
+	if admin != nil {
+		return *admin
+	}
+	return media.RoundSkip
 }
 
 // configGetter abstracts how a single config key is fetched. Production passes
@@ -98,6 +133,9 @@ func loadConfigFrom(get configGetter) pluginConfig {
 	if v, ok := get("default_clear_rating_if_untagged"); ok {
 		cfg.DefaultClearRatingIfUntagged = parseTristateConfig(v)
 	}
+	if v, ok := get("default_half_star_rounding"); ok {
+		cfg.DefaultHalfStarRounding = parseRoundingConfig(v, func() string { return "default_half_star_rounding" })
+	}
 	if v, ok := get("libraries"); ok && v != "" {
 		var rawLibs []jsonLibraryConfig
 		if err := json.Unmarshal([]byte(v), &rawLibs); err != nil {
@@ -108,11 +146,15 @@ func loadConfigFrom(get configGetter) pluginConfig {
 			for _, rl := range rawLibs {
 				lc := libraryConfig{LibraryID: rl.LibraryID, LibraryName: rl.LibraryName}
 				for _, ru := range rl.Users {
+					userRounding := parseRoundingConfig(ru.HalfStarRounding, func() string {
+						return fmt.Sprintf("half_star_rounding of user %q in library %q", ru.Username, rl.LibraryID)
+					})
 					uc := userConfig{
 						Username:              ru.Username,
 						SkipAlreadyRated:      resolveTristate(parseTristateConfig(ru.SkipAlreadyRated), cfg.DefaultSkipAlreadyRated, true),
 						ClearRatingIfUntagged: resolveTristate(parseTristateConfig(ru.ClearRatingIfUntagged), cfg.DefaultClearRatingIfUntagged, false),
 						RatingTagOrder:        ru.RatingTagOrder,
+						HalfStarRounding:      resolveRounding(userRounding, cfg.DefaultHalfStarRounding),
 					}
 					if len(uc.RatingTagOrder) == 0 {
 						uc.RatingTagOrder = scanner.DefaultTagOrder

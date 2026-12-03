@@ -5,6 +5,7 @@ package scanner
 import (
 	"testing"
 
+	"github.com/e1025735/nd-rating-sync/internal/media"
 	"github.com/stretchr/testify/assert"
 )
 
@@ -62,11 +63,14 @@ func TestPairFingerprint_ChangesWithPairSettings(t *testing.T) {
 	renamed := base
 	renamed.Username = "bob"
 	assert.Equal(t, fp, pairFingerprint(renamed), "the username is part of the KV key, not the fingerprint")
+	assert.Equal(t, "a1c2c492b5cf0e57", fp, "the fingerprint with skip must stay what versions before half_star_rounding saved")
 
 	for name, change := range map[string]func(u *UserConfig){
-		"tag order": func(u *UserConfig) { u.RatingTagOrder = []string{"MusicBee", "WMP"} },
-		"skip":      func(u *UserConfig) { u.SkipAlreadyRated = false },
-		"clear":     func(u *UserConfig) { u.ClearRatingIfUntagged = true },
+		"tag order":  func(u *UserConfig) { u.RatingTagOrder = []string{"MusicBee", "WMP"} },
+		"skip":       func(u *UserConfig) { u.SkipAlreadyRated = false },
+		"clear":      func(u *UserConfig) { u.ClearRatingIfUntagged = true },
+		"round up":   func(u *UserConfig) { u.HalfStarRounding = media.RoundUp },
+		"round down": func(u *UserConfig) { u.HalfStarRounding = media.RoundDown },
 	} {
 		u := base
 		change(&u)

@@ -131,7 +131,7 @@ func parseVorbisCommentBlock(body []byte) (vorbisComments, error) {
 //
 // "WMP" and "iTunes" have no canonical Vorbis representation and are silently
 // skipped — listing them in tagOrder is harmless, they just never match.
-func ratingFromVorbisComments(cmts vorbisComments, path string, tagOrder []string) (int, bool, error) {
+func ratingFromVorbisComments(cmts vorbisComments, path string, tagOrder []string, round ...Rounding) (int, bool, error) {
 	r := newRatings(path)
 	if vs := cmts["FMPS_RATING"]; len(vs) > 0 {
 		r.fmps(vs[0])
@@ -145,6 +145,8 @@ func ratingFromVorbisComments(cmts vorbisComments, path string, tagOrder []strin
 		r.decoded(foobarStars, zero, "foobar2000")
 		stars, _ := ratingMusicBeeToStars(vs[0])
 		r.decoded(stars, zero, "MusicBee")
+		lower, isHalf := percentHalfStar(vs[0])
+		r.half(lower, isHalf, "MusicBee")
 		if foobarStars > 0 {
 			// A foobar2000 1–5 value is not on MediaMonkey's scale at all, so
 			// it is not MediaMonkey's rating and leaves FMPS_RATING in place.
@@ -153,15 +155,16 @@ func ratingFromVorbisComments(cmts vorbisComments, path string, tagOrder []strin
 			// Otherwise RATING is MediaMonkey's own field and overrides
 			// FMPS_RATING above, a half star included.
 			r.own(stars, zero, "MediaMonkey")
+			r.half(lower, isHalf, "MediaMonkey")
 		}
 	}
-	return r.pick(tagOrder)
+	return r.pick(tagOrder, round...)
 }
 
 // ratingFromFLAC parses a FLAC stream for a recognised star rating (see
 // ratingFromVorbisComments). Empty data is untagged; a corrupt metadata
 // block is an error.
-func ratingFromFLAC(data []byte, path string, tagOrder []string) (int, bool, error) {
+func ratingFromFLAC(data []byte, path string, tagOrder []string, round ...Rounding) (int, bool, error) {
 	if len(data) == 0 {
 		return 0, false, nil
 	}
@@ -169,7 +172,7 @@ func ratingFromFLAC(data []byte, path string, tagOrder []string) (int, bool, err
 	if err != nil {
 		return 0, false, err
 	}
-	return ratingFromVorbisComments(cmts, path, tagOrder)
+	return ratingFromVorbisComments(cmts, path, tagOrder, round...)
 }
 
 // flacMetadataBlockHeaderSize is the fixed FLAC metadata block header length

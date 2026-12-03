@@ -35,8 +35,9 @@ popmWholeStarValues maps the exact POPM bytes MusicBee and MediaMonkey write
 for whole stars. Both players share one table, and it is NOT monotonic with
 the half stars they also write (½★=13, 1½★=54, 2½★=118, 3½★=186, 4½★=242):
 ½★ is a larger byte than 1★. Range-based decoding therefore cannot work for
-these players; only exact values are accepted, and half stars (Navidrome has
-none) or anything else is reported as unrated.
+these players; only exact values are accepted. Anything else decodes as 0;
+the half-star bytes are recognised separately (popmHalfStar) so pick can round
+them when the user asks for it.
 */
 var popmWholeStarValues = map[byte]int{1: 1, 64: 2, 128: 3, 196: 4, 255: 5}
 
@@ -61,9 +62,9 @@ func popmMediaMonkeyToStars(b byte) int {
 /*
 fmpsToStars reads the FMPS_Rating float (0.0–1.0) and turns it into a 1–5 star value.
 Only whole stars (0.2, 0.4 … 1.0) are accepted: Navidrome has no half stars, so
-half-star values such as 0.1 or 0.9 are reported as unrated (ok=false, no
-error) instead of being rounded to a neighbouring star. An empty value or 0 is
-unrated too.
+half-star values such as 0.1 or 0.9 report ok=false (no error). fmpsHalfStar
+recognises those, and pick rounds them only when rounding is on. An empty value
+or 0 is unrated too.
 
 A value that is not a number (the whole trimmed string must parse) or lies
 outside 0.0–1.0 — e.g. a tool that wrote stars ("4") or percent ("80") into
@@ -99,9 +100,9 @@ func fmpsToStars(s string) (int, bool, error) {
 }
 
 // ErrNotWholeStar reports a file whose rating tag holds a value Navidrome
-// cannot show: a half star or a value outside the source's scale. The file
-// is rated, so its Navidrome rating must be left alone; it is neither
-// written nor cleared.
+// cannot show: a half star that is not rounded (RoundSkip) or a value
+// outside the source's scale. The file is rated, so its Navidrome rating must
+// be left alone; it is neither written nor cleared.
 var ErrNotWholeStar = errors.New("the rating tag holds a half star or an out-of-range value, which Navidrome cannot show")
 
 // ratings collects the rating every source holds in one file; pick then
@@ -114,10 +115,11 @@ type ratings struct {
 	found    map[string]int   // source → stars
 	invalid  map[string]error // source → error of a value that is present but invalid
 	unusable map[string]bool  // source → holds a half star or an out-of-range value
+	halves   map[string]int   // source → whole stars below its half star
 }
 
 func newRatings(path string) *ratings {
-	return &ratings{path: path, found: map[string]int{}, invalid: map[string]error{}, unusable: map[string]bool{}}
+	return &ratings{path: path, found: map[string]int{}, invalid: map[string]error{}, unusable: map[string]bool{}, halves: map[string]int{}}
 }
 
 // decoded records the result of a converter that reports 0 for anything
@@ -137,6 +139,18 @@ func (r *ratings) decoded(stars int, zero bool, sources ...string) {
 		r.unusable[s] = true
 	}
 	logging.Trace(fmt.Sprintf("nd-rating-sync: %s holds a rating that is not a whole star in %q", strings.Join(sources, " and "), r.path))
+}
+
+// half records that the value of sources is a half star, if ok. It comes
+// after decoded or own, which have already marked those sources unusable; pick
+// uses the half only when rounding is on.
+func (r *ratings) half(lower int, ok bool, sources ...string) {
+	if !ok {
+		return
+	}
+	for _, s := range sources {
+		r.halves[s] = lower
+	}
 }
 
 // isZeroValue reports whether a text rating value is empty or the number 0,
@@ -184,6 +198,8 @@ func (r *ratings) fmps(value string) {
 		return
 	}
 	r.decoded(stars, isZeroValue(value), "FMPS", "MediaMonkey")
+	lower, ok := fmpsHalfStar(value)
+	r.half(lower, ok, "FMPS", "MediaMonkey")
 }
 
 // own records the value of a source's own field, which outranks a fallback
@@ -198,6 +214,8 @@ func (r *ratings) own(stars int, zero bool, source string) {
 	}
 	delete(r.found, source)
 	delete(r.invalid, source)
+	delete(r.unusable, source)
+	delete(r.halves, source)
 	r.decoded(stars, zero, source)
 }
 
@@ -208,8 +226,42 @@ func (r *ratings) has(source string) bool {
 }
 
 // pick returns the rating of the first source in tagOrder (see pickRating).
-func (r *ratings) pick(tagOrder []string) (int, bool, error) {
-	return pickRating(tagOrder, r.found, r.invalid, r.unusable)
+// With rounding on, a half star counts as its source's rating, rounded.
+func (r *ratings) pick(tagOrder []string, round ...Rounding) (int, bool, error) {
+	mode := roundingOf(round)
+	if mode == RoundSkip || len(r.halves) == 0 {
+		return pickRating(tagOrder, r.found, r.invalid, r.unusable)
+	}
+	// A rounded half star keeps the source's place in tagOrder. A whole star
+	// of the same source wins.
+	found := make(map[string]int, len(r.found)+len(r.halves))
+	for source, stars := range r.found {
+		found[source] = stars
+	}
+	for source, lower := range r.halves {
+		if _, ok := found[source]; !ok {
+			found[source] = mode.apply(lower)
+		}
+	}
+	stars, ok, err := pickRating(tagOrder, found, r.invalid, r.unusable)
+	if ok {
+		// pickRating returned the first source in tagOrder that found holds.
+		for _, source := range tagOrder {
+			if _, has := found[source]; !has {
+				continue
+			}
+			if _, whole := r.found[source]; !whole {
+				half := "½"
+				if lower := r.halves[source]; lower > 0 {
+					half = strconv.Itoa(lower) + "½"
+				}
+				logging.Debug(fmt.Sprintf("nd-rating-sync: %q – %s holds %s stars, rounded %s to %d",
+					r.path, source, half, mode, stars))
+			}
+			break
+		}
+	}
+	return stars, ok, err
 }
 
 // pickRating returns the rating of the first source in tagOrder that the
@@ -221,7 +273,8 @@ func (r *ratings) pick(tagOrder []string) (int, bool, error) {
 // unusable marks sources that hold a half star or an out-of-range value. A
 // later source with a whole-star rating still wins; when none has one, the
 // result is ErrNotWholeStar, so the file is rated but not untagged and its
-// Navidrome rating is never cleared because of it.
+// Navidrome rating is never cleared because of it. A half star that pick has
+// rounded is in found, so it is returned like a whole star.
 func pickRating(tagOrder []string, found map[string]int, invalid map[string]error, unusable map[string]bool) (int, bool, error) {
 	sawUnusable := false
 	for _, format := range tagOrder {

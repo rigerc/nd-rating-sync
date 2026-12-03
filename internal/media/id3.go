@@ -273,7 +273,7 @@ func (r *id3v2TagReader) Read(p []byte) (int, error) {
 //   - "iTunes"      – POPM frame with an iTunes email, written by other tools
 //     (iTunes itself keeps ratings in its library, not in the file)
 //   - "FMPS"        – TXXX "FMPS_Rating" (Strawberry, Clementine, Amarok, …)
-func ratingFromID3v2(data []byte, path string, tagOrder []string) (int, bool, error) {
+func ratingFromID3v2(data []byte, path string, tagOrder []string, round ...Rounding) (int, bool, error) {
 	data, err := prepareID3v2(data)
 	if err != nil {
 		return 0, false, err
@@ -318,12 +318,16 @@ func ratingFromID3v2(data []byte, path string, tagOrder []string) (int, bool, er
 			r.set(popmITunesToStars(popm.Rating), "iTunes")
 		case "musicbee" == e:
 			r.decoded(popmMusicBeeToStars(popm.Rating), popm.Rating == 0, "MusicBee")
+			lower, ok := popmHalfStar(popm.Rating)
+			r.half(lower, ok, "MusicBee")
 		case "no@email" == e:
 			// MediaMonkey's own rating frame. It runs after the TXXX loop, so it
 			// takes precedence over an FMPS_Rating another app may have written.
 			r.own(popmMediaMonkeyToStars(popm.Rating), popm.Rating == 0, "MediaMonkey")
+			lower, ok := popmHalfStar(popm.Rating)
+			r.half(lower, ok, "MediaMonkey")
 		}
 	}
 
-	return r.pick(tagOrder)
+	return r.pick(tagOrder, round...)
 }

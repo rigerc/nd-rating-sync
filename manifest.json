@@ -90,6 +90,30 @@
           ],
           "default": "inherit"
         },
+        "default_half_star_rounding": {
+          "type": "string",
+          "title": "Default: half-star ratings",
+          "description": "Admin-level default for the per-user 'half_star_rounding' setting. Navidrome has whole stars only. 'No admin default' here means the plugin skips half-star ratings.",
+          "oneOf": [
+            {
+              "const": "inherit",
+              "title": "No admin default (plugin: skip)"
+            },
+            {
+              "const": "skip",
+              "title": "Skip (leave the song's rating alone)"
+            },
+            {
+              "const": "up",
+              "title": "Round up (3½ → 4)"
+            },
+            {
+              "const": "down",
+              "title": "Round down (3½ → 3, ½ → 1)"
+            }
+          ],
+          "default": "inherit"
+        },
         "libraries": {
           "type": "array",
           "title": "Library configurations",
@@ -150,7 +174,7 @@
                     "clear_rating_if_untagged": {
                       "type": "string",
                       "title": "Clear rating if no tag found",
-                      "description": "When Yes, a song whose file has no rating (or a rating of 0) from the sources in ratingTagOrder gets its Navidrome rating set to 0 (removed). Files that cannot be read and files rated with a half star or an out-of-range value are never cleared. To also clear ratings on songs that were previously rated in Navidrome, set skip_already_rated to No — otherwise already-rated songs are skipped before the file is read and their ratings will not be cleared. Inherit = use default_clear_rating_if_untagged; if that is also unset, the plugin uses false.",
+                      "description": "When Yes, a song whose file has no rating (or a rating of 0) from the sources in ratingTagOrder gets its Navidrome rating set to 0 (removed). Files that cannot be read and files rated with a half star or an out-of-range value are never cleared (with half_star_rounding up or down, a half star is rated instead). To also clear ratings on songs that were previously rated in Navidrome, set skip_already_rated to No — otherwise already-rated songs are skipped before the file is read and their ratings will not be cleared. Inherit = use default_clear_rating_if_untagged; if that is also unset, the plugin uses false.",
                       "oneOf": [
                         {
                           "const": "inherit",
@@ -167,10 +191,34 @@
                       ],
                       "default": "inherit"
                     },
+                    "half_star_rounding": {
+                      "type": "string",
+                      "title": "Half-star ratings",
+                      "description": "What to do with a half-star rating in a file, since Navidrome has whole stars only. Up or down rounds it; ½ star always becomes 1. Changing it makes this user's next sync read every file once. Inherit = use default_half_star_rounding; if that is also unset, the plugin skips them.",
+                      "oneOf": [
+                        {
+                          "const": "inherit",
+                          "title": "Inherit from admin default"
+                        },
+                        {
+                          "const": "skip",
+                          "title": "Skip (leave the song's rating alone)"
+                        },
+                        {
+                          "const": "up",
+                          "title": "Round up (3½ → 4)"
+                        },
+                        {
+                          "const": "down",
+                          "title": "Round down (3½ → 3, ½ → 1)"
+                        }
+                      ],
+                      "default": "inherit"
+                    },
                     "ratingTagOrder": {
                       "type": "array",
                       "title": "Rating tag priority order",
-                      "description": "Ordered list of embedded tag formats to try when reading a rating from a file. The first tag found in a file wins. Remove formats this user does not use. Supported values: WMP = Windows Media Player (POPM in MP3/WAV/DSF/AAC; WM/SharedUserRating in WMA), iTunes = iTunes-style tags written by other tools, since iTunes itself keeps ratings in its library, not in the file (POPM in MP3/WAV/DSF/AAC; lowercase 'rating' atom in M4A), MediaMonkey (POPM 'no@email' or FMPS_Rating TXXX in MP3/WAV/DSF/AAC; RATING (0-100) or FMPS_RATING Vorbis comment in FLAC/Ogg/Opus; 'rate' or FMPS_Rating atom in M4A; FMPS_Rating Unicode string in WMA), foobar2000 (RATING TXXX, else the Windows Media Player POPM frame foobar2000 writes, in MP3/WAV/DSF/AAC; RATING Vorbis comment in FLAC/Ogg/Opus; uppercase RATING atom in M4A), MusicBee (POPM 'MusicBee' in MP3/WAV/DSF/AAC; RATING (0-100) in FLAC/Ogg/Opus; RATE atom in M4A; WM/SharedUserRating in WMA), FMPS = Strawberry, Clementine, Amarok and other players using the freedesktop FMPS_Rating field (TXXX in MP3/WAV/DSF/AAC; Vorbis comment in FLAC/Ogg/Opus; freeform atom in M4A; Unicode string in WMA). Half-star ratings are not synced. Sources with no representation in a given container are silently skipped.",
+                      "description": "Ordered list of embedded tag formats to try when reading a rating from a file. The first tag found in a file wins. Remove formats this user does not use. Supported values: WMP = Windows Media Player (POPM in MP3/WAV/DSF/AAC; WM/SharedUserRating in WMA), iTunes = iTunes-style tags written by other tools, since iTunes itself keeps ratings in its library, not in the file (POPM in MP3/WAV/DSF/AAC; lowercase 'rating' atom in M4A), MediaMonkey (POPM 'no@email' or FMPS_Rating TXXX in MP3/WAV/DSF/AAC; RATING (0-100) or FMPS_RATING Vorbis comment in FLAC/Ogg/Opus; 'rate' or FMPS_Rating atom in M4A; FMPS_Rating Unicode string in WMA), foobar2000 (RATING TXXX, else the Windows Media Player POPM frame foobar2000 writes, in MP3/WAV/DSF/AAC; RATING Vorbis comment in FLAC/Ogg/Opus; uppercase RATING atom in M4A), MusicBee (POPM 'MusicBee' in MP3/WAV/DSF/AAC; RATING (0-100) in FLAC/Ogg/Opus; RATE atom in M4A; WM/SharedUserRating in WMA), FMPS = Strawberry, Clementine, Amarok and other players using the freedesktop FMPS_Rating field (TXXX in MP3/WAV/DSF/AAC; Vorbis comment in FLAC/Ogg/Opus; freeform atom in M4A; Unicode string in WMA). Half-star ratings follow half_star_rounding. Sources with no representation in a given container are silently skipped.",
                       "minItems": 1,
                       "default": [
                         "WMP",
@@ -242,6 +290,10 @@
         },
         {
           "type": "Control",
+          "scope": "#/properties/default_half_star_rounding"
+        },
+        {
+          "type": "Control",
           "scope": "#/properties/libraries",
           "options": {
             "elementLabelProp": "libraryName",
@@ -275,6 +327,10 @@
                         {
                           "type": "Control",
                           "scope": "#/properties/clear_rating_if_untagged"
+                        },
+                        {
+                          "type": "Control",
+                          "scope": "#/properties/half_star_rounding"
                         },
                         {
                           "type": "Control",

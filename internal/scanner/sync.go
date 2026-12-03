@@ -188,8 +188,8 @@ func processPairChunk(p pairRun, cur SyncCursor, deadline time.Time) (SyncCursor
 			u.Username))
 	}
 	logging.Info(fmt.Sprintf(
-		"nd-rating-sync: syncing user=%q library=%q from offset=%d skip_already_rated=%v clear_rating_if_untagged=%v dry_run=%v tag_order=%q incremental_threshold=%s",
-		u.Username, lib.LibraryID, cur.Offset, u.SkipAlreadyRated, u.ClearRatingIfUntagged, cfg.DryRun, u.RatingTagOrder, formatThreshold(p.threshold)))
+		"nd-rating-sync: syncing user=%q library=%q from offset=%d skip_already_rated=%v clear_rating_if_untagged=%v dry_run=%v tag_order=%q half_star_rounding=%s incremental_threshold=%s",
+		u.Username, lib.LibraryID, cur.Offset, u.SkipAlreadyRated, u.ClearRatingIfUntagged, cfg.DryRun, u.RatingTagOrder, u.HalfStarRounding, formatThreshold(p.threshold)))
 
 	var tally syncTally
 	defer func() { tally.log(u.Username, lib.LibraryID, cfg.DryRun) }()

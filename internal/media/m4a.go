@@ -97,7 +97,7 @@ func metaChildren(meta []byte) ([]byte, error) {
 // it walked cleanly); an atom whose size does not fit its parent anywhere on
 // the way to the rating is an error, so the file is unreadable rather than
 // untagged.
-func ratingFromM4A(data []byte, path string, tagOrder []string) (int, bool, error) {
+func ratingFromM4A(data []byte, path string, tagOrder []string, round ...Rounding) (int, bool, error) {
 	moov, err := findAtom(data, "moov")
 	if err != nil || moov == nil {
 		return 0, false, err
@@ -122,6 +122,7 @@ func ratingFromM4A(data []byte, path string, tagOrder []string) (int, bool, erro
 	r := newRatings(path)
 	// RATE is MediaMonkey's own atom; it is applied after the walk (see below).
 	rate, rateZero, hasRate := 0, true, false
+	rateHalf, rateIsHalf := 0, false
 	var innerErr error
 
 	err = walkAtoms(ilst, func(typ string, body []byte) bool {
@@ -167,6 +168,8 @@ func ratingFromM4A(data []byte, path string, tagOrder []string) (int, bool, erro
 			rate, _ = ratingMusicBeeToStars(value)
 			rateZero, hasRate = isZeroValue(value), true
 			r.decoded(rate, rateZero, "MusicBee")
+			rateHalf, rateIsHalf = percentHalfStar(value)
+			r.half(rateHalf, rateIsHalf, "MusicBee")
 		}
 		return true
 	})
@@ -179,8 +182,9 @@ func ratingFromM4A(data []byte, path string, tagOrder []string) (int, bool, erro
 	// Set after the walk, so RATE wins over an FMPS_Rating wherever it is.
 	if hasRate {
 		r.own(rate, rateZero, "MediaMonkey")
+		r.half(rateHalf, rateIsHalf, "MediaMonkey")
 	}
-	return r.pick(tagOrder)
+	return r.pick(tagOrder, round...)
 }
 
 // errMP4CutOff is a short read inside the atom structure.
