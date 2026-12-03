@@ -13,7 +13,7 @@ config.go        – loadConfig(); the config types are aliases of the scanner's
 internal/scanner/ – sync engine: `types.go` holds the config/cursor types and `RunSyncStep`, `sync.go` the chunk processing (pairs, retries), `song.go` the per-song pipeline (`processSong`), `metadata.go` `extractStarsFromFile` / `readAudioMetadata` / `parseStars`, `locate.go` song → file through Navidrome's matcher, `library.go` the per-callback host lookups (`hostLookups`: library, mount point, LastScanAt gate, granted users and libraries).
 internal/adapter/subsonic/ – Subsonic API adapter: `FetchSongPage`, `SetRating`, and Subsonic response types
 internal/adapter/kv_store/ – KV state: incremental thresholds, overlap guard, clean-up of the old file index
-internal/media/  – container extractors and tag parsers; `exports.go` (`ExtractMetadata`, `ParseRating`, `Supported`, and the `formats` table of extensions) is the package API, `rating.go` the pure star converters
+internal/media/  – container extractors and tag parsers; `exports.go` (`ExtractMetadata`, `ParseRating`, `Supported`, and the `formats` table of extensions) is the package API, `rating.go` the pure star converters and the `ratings` collector, `rounding.go` the half-star recognisers and the `Rounding` mode
 internal/logging/ – `Info` / `Warn` / `Debug` / `Trace`, filtered by the host log level before they reach the host
 pdk_stub.go, internal/logging/logging_stub.go – build-tag stubs (!wasip1): getConfig + no-op log functions, so tests
                    compile without TinyGo or any WASM toolchain

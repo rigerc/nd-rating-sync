@@ -14,6 +14,7 @@ The plugin is configured only on Navidrome's admin page (Avatar → Plugins → 
 | Dry run | on / off | off |
 | Default: skip already-rated songs | No admin default (plugin: true) / Yes / No | No admin default |
 | Default: clear rating if no tag found | No admin default (plugin: false) / Yes / No | No admin default |
+| Default: half-star ratings | No admin default (plugin: skip) / Skip / Round up / Round down | No admin default |
 
 **Per library** (Library configurations): Library ID (the numeric ID, not the
 name), Library display name (only for you), and a list of users.
@@ -25,6 +26,7 @@ name), Library display name (only for you), and a list of users.
 | Navidrome username | the login name (case does not matter) |
 | Skip already-rated songs | Inherit from admin default / Yes / No |
 | Clear rating if no tag found | Inherit from admin default / Yes / No |
+| Half-star ratings | Inherit from admin default / Skip / Round up / Round down |
 | Rating tag priority order | an ordered list of `WMP`, `iTunes`, `MediaMonkey`, `foobar2000`, `MusicBee`, `FMPS` |
 
 "Inherit" takes the top-level default; when that is "No admin default", the
@@ -82,11 +84,32 @@ Things to keep in mind:
 - **Incremental sync decides which files are read at all.** After the first
   sync, a file is read again only when it changed since the last sync, when
   Navidrome added the song since then, or once after you change that user's
-  tag order, skip or clear setting. A rating you change in Navidrome is
+  tag order, skip, clear or half-star setting. A rating you change in Navidrome is
   therefore not overwritten on the next run, only when the file is read
   again. Switch Incremental sync off for one run to read everything.
 - **Only the sources in the tag order count.** A rating written by a player
   that is not in the list is not read; for that user the file has no rating.
+
+### Half-star ratings
+
+The half-star rows above apply with **Half-star ratings** set to Skip, the
+default. With Round up or Round down, a real half star (MusicBee or
+MediaMonkey ½ … 4½, `FMPS_Rating` 0.1, 0.3 … 0.9) counts as **rated** with the
+rounded value and follows the "rated" rows; it is counted as `rated` or
+`skipped_same_rating`:
+
+| File holds | Skip | Round up | Round down |
+|------------|------|----------|------------|
+| ½ star | left alone | ★ | ★ (never 0) |
+| 1½ stars | left alone | ★★ | ★ |
+| 2½ stars | left alone | ★★★ | ★★ |
+| 3½ stars | left alone | ★★★★ | ★★★ |
+| 4½ stars | left alone | ★★★★★ | ★★★★ |
+| out-of-range value (`RATING=65`, `FMPS_Rating` 0.65, foobar2000 `RATING=7`) | left alone | left alone | left alone |
+
+Changing Half-star ratings makes that user's next run read every file once, so
+files that already hold a half star are rounded too; see
+[Half-star rounding](DETAILS.md#half-star-rounding).
 
 ## How the tag order picks a rating
 
@@ -99,7 +122,8 @@ rating:
 | MusicBee POPM ★★★★, WMP POPM ★★ | `MusicBee`, `WMP` | ★★★★ |
 | MusicBee POPM ★★★★, WMP POPM ★★ | `WMP`, `MusicBee` | ★★ |
 | MusicBee POPM 3½ stars, `FMPS_Rating` 0.8 | `MusicBee`, `FMPS` | ★★★★ (the half star is passed over) |
-| MusicBee POPM 3½ stars only | `MusicBee`, `FMPS` | half star: the Navidrome rating is kept |
+| MusicBee POPM 2½ stars, `FMPS_Rating` 0.8 | `MusicBee`, `FMPS` | Skip: ★★★★ from FMPS; Round up: ★★★ (MusicBee comes first) |
+| MusicBee POPM 3½ stars only | `MusicBee`, `FMPS` | Skip: half star, the Navidrome rating is kept; Round up: ★★★★ |
 | `FMPS_Rating` 0.8 only | `MusicBee` | no rating (FMPS is not in the list) |
 
 Which tag each source reads in each file format is listed in
@@ -118,7 +142,7 @@ should stay as they are.
 - Songs she rated in Navidrome are never touched, and their files are not
   even read, which keeps the first import fast.
 - Half stars from MusicBee (3½) are not synced; those songs stay unrated in
-  Navidrome until she gives them a whole star.
+  Navidrome until she gives them a whole star (see Scenario 5 to round them).
 
 ## Scenario 2: the files are the master copy
 
@@ -185,6 +209,21 @@ Users of library `1`:
 - An empty tag order means the default: `WMP`, `iTunes`, `MediaMonkey`,
   `foobar2000`, `MusicBee`, `FMPS`.
 
+## Scenario 5: a MusicBee user who rates in half stars
+
+Heidi rates in MusicBee with half stars and wants them in Navidrome rounded up.
+
+| Library ID | User | Skip already-rated songs | Half-star ratings | Rating tag priority order |
+|------------|------|--------------------------|-------------------|---------------------------|
+| `1` | `heidi` | Yes | Round up | `MusicBee` |
+
+- 3½ stars becomes ★★★★, ½ star becomes ★. Whole stars are synced as usual.
+- If Heidi switches from Skip to Round up after the first import, her next run
+  reads every file once, so her existing half-star files are rounded too. With
+  Skip = Yes that run still leaves songs she rated in Navidrome alone.
+- Round down would make 3½ stars ★★★, but ½ star still ★: a file that holds a
+  rating never clears one in Navidrome.
+
 ## Checking a setup with Dry run
 
 Turn **Dry run** on, save, and watch the `nd-rating-sync:` lines in the
@@ -209,8 +248,10 @@ How to read it:
 - `would_clear` is above 0 only with Skip = No and Clear = Yes. If it is
   higher than you expect, check the tag order: a rating from a player that is
   not in the list counts as no rating.
-- `skipped_not_whole_star` are half stars or out-of-range values; their
-  Navidrome rating is kept.
+- `skipped_not_whole_star` are half stars (with Half-star ratings on Skip) or
+  out-of-range values; their Navidrome rating is kept. A rounded half star
+  shows up as `would_rate` instead; the debug log names each one
+  (`MusicBee holds 3½ stars, rounded up to 4`).
 - `skipped_unreadable` comes with a warning per file that says why. Such a
   file is never changed.
 - `skipped_already_rated` is everything Skip = Yes protected.

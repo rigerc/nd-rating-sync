@@ -100,6 +100,7 @@ disk. So the plugin never opens it.
 - **Tag priority order** — `ratingTagOrder` list; first tag *found in the file* wins
 - **Skip already-rated** — songs with an existing Navidrome rating are left untouched (default on; can be disabled to allow overwrites)
 - **Clear rating if untagged** — a file read to a clean end without a rating (or with a rating of 0) is rated 0 stars; when enabled, its song's Navidrome rating is set to 0 too. Requires `skip_already_rated=false` to also affect previously-rated songs. A file rated with a half star or an out-of-range value is rated, so it is left alone and counted under `skipped_not_whole_star`. Files the plugin cannot read (I/O error, permission denied, unsupported extension, unparseable container) are **never** cleared — they're counted under `skipped_unreadable` so a transient read failure cannot wipe a user's rating.
+- **Half-star rounding** — per user (`half_star_rounding`) or admin default: `skip` (default), `up` or `down`. Changing it makes that user's next sync read every file once. See [DETAILS.md](DETAILS.md#half-star-rounding).
 
 ---
 
@@ -136,6 +137,7 @@ disk. So the plugin never opens it.
 | `dry_run` | `false` | Run the full scan pipeline without writing any ratings; logs `[DRY RUN] would_rate / would_clear` instead of calling `setRating`; does not advance the incremental-sync threshold |
 | `default_skip_already_rated` | *(none → true)* | Admin default for users whose `skip_already_rated` is Inherit |
 | `default_clear_rating_if_untagged` | *(none → false)* | Admin default for users whose `clear_rating_if_untagged` is Inherit |
+| `default_half_star_rounding` | *(none → skip)* | Admin default for users whose `half_star_rounding` is Inherit: `skip`, `up` or `down` |
 
 ---
 
@@ -168,7 +170,7 @@ disk. So the plugin never opens it.
 - Does not write tags back to files (read-only access to the filesystem)
 - Does not support container formats beyond MP3, FLAC, Ogg-Vorbis, Opus, Ogg-FLAC, WAV, DSF, M4A/AAC, and WMA (AIFF, WavPack, DFF, etc. are skipped with a warning)
 - Does not support tag formats beyond the ones listed in the table above
-- Does not sync half-star ratings (Navidrome has none); a song whose file holds a half star keeps its Navidrome rating
+- Does not store half-star ratings (Navidrome has none): by default a song whose file holds a half star keeps its Navidrome rating; `half_star_rounding` rounds it `up` or `down` instead
 - Does not import ratings in the other direction (Navidrome → file)
 - Does not share file reads between users: each `(library, user)` pair reads the files it needs on its own, so the first import, runs with `incremental_sync=false` and the re-read after a settings change cost one file read per song **per user**. Unchanged libraries and files are skipped as usual
 - Does not cache the Subsonic `search3` results between callbacks — each chunk fetches the page(s) it needs. A sweep of a *changed* library still enumerates it page by page (incremental sync skips the per-file work within); a sweep of an *unchanged* library is skipped wholesale by the change-detection gate, so it does no paging at all

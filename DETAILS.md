@@ -23,7 +23,7 @@ Navidrome rating to 0 as well. Songs skipped by `skip_already_rated` are not
 read, so to clear ratings that already exist in Navidrome, set
 `skip_already_rated` to No too.
 
-Two kinds of files are **never** set to 0:
+Two kinds of files are **never** set to 0 (with [rounding](#half-star-rounding) on, a half star is rated instead):
 
 - **Unreadable files** (see above): the plugin does not know what they hold.
 - **Files rated with a value Navidrome cannot show**: a half star (MusicBee or
@@ -36,6 +36,37 @@ Two kinds of files are **never** set to 0:
 
 Only the sources in `ratingTagOrder` count: a rating written by a player you
 did not list is not read, so such a file counts as having no rating.
+
+## Half-star rounding
+
+Navidrome stores whole stars only. `half_star_rounding` (per user, or
+`default_half_star_rounding`) says what a half star in a file becomes:
+
+| File value | `skip` (default) | `up` | `down` |
+|------------|------------------|------|--------|
+| ½ | left alone | 1 | 1 |
+| 1½ | left alone | 2 | 1 |
+| 2½ | left alone | 3 | 2 |
+| 3½ | left alone | 4 | 3 |
+| 4½ | left alone | 5 | 4 |
+
+½ never rounds down to 0, which would mean "no rating".
+
+Half stars are recognised in MusicBee and MediaMonkey POPM bytes (`13`, `54`,
+`118`, `186`, `242`), their 0–100 `RATING` / `RATE` / `rate` fields (`10`, `30`,
+… `90`) and `FMPS_Rating` (`0.1`, `0.3`, … `0.9`). Other values Navidrome
+cannot show, such as `RATING=7` or `FMPS_Rating` `0.25`, are still left alone.
+
+With `up` or `down`, a rounded half star counts as that source's rating, so the
+first source in `ratingTagOrder` with a whole or half star wins. With `skip`, a
+whole star from a later source wins over an earlier half star.
+
+Changing this setting is detected like the other per-user settings (see
+[Incremental sync](#incremental-sync)): that user's next sync reads every file
+once, so half-star files that did not change are rounded too. Switching it on
+or between `up` and `down` triggers this re-read; staying on `skip` does not,
+so upgrading to a version with this setting never re-reads a library. With
+`skip_already_rated` on, songs that already have a rating stay as they are.
 
 ## Incremental sync
 
@@ -54,8 +85,8 @@ Navidrome added since the last run (for example a renamed or moved file,
 which keeps its old mtime but is imported as a new, unrated song): it is
 always read.
 
-Changing a user's `ratingTagOrder`, `skip_already_rated` or
-`clear_rating_if_untagged` is detected automatically: the stored timestamp
+Changing a user's `ratingTagOrder`, `skip_already_rated`,
+`clear_rating_if_untagged` or `half_star_rounding` is detected automatically: the stored timestamp
 carries a fingerprint of those settings, so that user's next sync reads every
 file once and applies the new settings to unchanged files too.
 
@@ -107,7 +138,7 @@ A valid rating from a source earlier in `ratingTagOrder` still wins.
 | Tag value | Stars |
 |-----------|-------|
 | `0`, `0.0`, empty, missing | no rating (0 stars) |
-| half stars | (not a whole star → left alone, never cleared) |
+| half stars | (left alone, or [rounded](#half-star-rounding)) |
 | `0.2` | ★ |
 | `0.4` | ★★ |
 | `0.6` | ★★★ |
@@ -130,7 +161,8 @@ these frames are decoded by exact value instead of by range:
 | `196` | ★★★★ |
 | `255` (MediaMonkey 3.x: `252`) | ★★★★★ |
 | `0` | no rating (0 stars) |
-| anything else, incl. half stars | (not a whole star → left alone, never cleared) |
+| half stars | (left alone, or [rounded](#half-star-rounding)) |
+| anything else | (not a whole star → left alone, never cleared) |
 
 MediaMonkey writes its rating as `POPM` in MP3, as `RATING` (0–100) in
 FLAC/Ogg/Opus and as `rate` in M4A. These take precedence over an
@@ -202,7 +234,8 @@ MusicBee uses a simple 0–100 scale in steps of 20 for tags written in the
 freeform `RATING` style used by Vorbis containers and the `RATE` freeform atom
 it writes in MP4/M4A files (MediaMonkey writes the same scale in the same
 fields). Half-star values (`10`, `30`, … `90`) and values above `100` are
-left alone because Navidrome has no half stars. MusicBee's POPM frame uses the
+left alone unless [rounding](#half-star-rounding) is on (values above `100`
+always are). MusicBee's POPM frame uses the
 exact-value table under *MediaMonkey and MusicBee POPM*, and its WMA rating
 uses `WM/SharedUserRating` (see above).
 
@@ -270,7 +303,7 @@ plugin OnInit
                                        │
                                        ├─ tag found and different from Navidrome's rating?  → SubsonicAPICall("setRating?id=…&rating=N")
                                        │
-                                       ├─ half star or out-of-range value? → skip (rated, never cleared)
+                                       ├─ half star (rounding skip) or out-of-range value? → skip (never cleared)
                                        │
                                        └─ no rating (0 stars) + clear_rating_if_untagged + Navidrome has a rating?
                                                        → SubsonicAPICall("setRating?id=…&rating=0")
